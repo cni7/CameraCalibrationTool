@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+output/
+sessions/
+logs/
+/CameraCalibration.exe
+installer/payload/
+installer/payload.zip
+# the setup program is committed through Git LFS (see .gitattributes)

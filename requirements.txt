@@ -1,0 +1,10 @@
+# Windows desktop build
+opencv-python-headless==4.10.0.84
+numpy>=1.24.0,<2.3
+PyYAML>=6.0
+PySide6-Essentials>=6.6
+# camera names from DirectShow (optional: without it cameras are probed by index)
+pygrabber>=0.2
+
+# build only
+pyinstaller>=6.0
