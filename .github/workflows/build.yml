@@ -1,0 +1,111 @@
+name: Build
+
+# Every push and pull request: self-test, then build the exe, the installer and
+# the PDF guide, and keep them as downloadable artifacts of the run.
+# Pushing a version tag (e.g. v1.0.0) also publishes them as a GitHub release.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        # The committed setup exe (Git LFS) is not needed: it is rebuilt here.
+        with:
+          lfs: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-build.txt
+
+      # The .cmd build scripts use .venv\Scripts\python.exe, exactly as on a
+      # developer machine.
+      - name: Create the build environment
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python.exe -m pip install --upgrade pip
+          .venv\Scripts\python.exe -m pip install -r requirements-build.txt
+
+      - name: Self-test (imports + all four board types)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .venv\Scripts\python.exe tools\selftest.py
+
+      - name: Read the version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*name="CameraCalibration_Setup_\([0-9.]*\)".*/\1/p' installer/Setup.spec)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version $version"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the installer version $version in installer/Setup.spec"
+            exit 1
+          fi
+
+      - name: Build CameraCalibration.exe
+        shell: cmd
+        run: call build.cmd < nul
+
+      - name: Build the installer
+        shell: cmd
+        run: call build_installer.cmd < nul
+
+      - name: Build the PDF guide
+        run: .venv\Scripts\python.exe tools\make_guide_pdf.py
+
+      - name: Collect the release files
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          $out = "release-assets"
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          Copy-Item "installer\CameraCalibration_Setup_$v.exe" $out
+          Copy-Item "CameraCalibration.exe" $out
+          Copy-Item "Camera_CalibrationTool_Guide.pdf" $out
+          Get-ChildItem $out -File | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash *$($_.Name)" | Set-Content "$($_.FullName).sha256" -NoNewline
+          }
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CameraCalibration-${{ steps.version.outputs.version }}
+          path: release-assets/
+          if-no-files-found: error
+
+  release:
+    # Only for a pushed version tag, so ordinary pushes never fail on an
+    # already-existing release.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "${{ github.ref_name }}"
+          release-assets/*
+          --repo "${{ github.repository }}"
+          --title "Camera Calibration ${{ github.ref_name }}"
+          --generate-notes

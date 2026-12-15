@@ -1,0 +1,11 @@
+# Exact versions for the GitHub Actions build (the ones the local build uses).
+# requirements.txt keeps the looser ranges for development.
+opencv-python-headless==4.10.0.84
+numpy==2.2.6
+PyYAML==6.0.4
+PySide6-Essentials==6.12.1
+shiboken6==6.12.1
+pygrabber==0.2
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+reportlab==5.1.3
